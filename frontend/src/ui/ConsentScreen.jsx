@@ -1,10 +1,12 @@
 import { useState } from 'react';
-import { isValidParticipantCode, normalizeParticipantCode } from '../services/participantId';
+import { isValidParticipantCode } from '../services/participantCode';
 import { CodeEntryBuffer } from '../logging/CodeEntryBuffer';
 
 // onAccept(code, codeEntryEvents): codeEntryEvents = kod yazılırken tamponlanan olaylar
-// (tuş kategorileri; kodun kendisi değil). App bunları CODE_ENTRY oturumuna gönderir.
-function ConsentScreen({ onAccept }) {
+// (tuş kategorileri; kodun kendisi değil). App girişi yapar ve bunları CODE_ENTRY oturumuna gönderir.
+// busy: giriş isteği sürüyor. error: giriş hatası (ör. kod geçersiz). notice: bilgi (ör. süre doldu).
+// Başarısız denemeden sonra tampon sıfırlanmaz: düzeltmeler de doğal yazma davranışının parçası.
+function ConsentScreen({ onAccept, busy = false, error = null, notice = null }) {
   const [checked, setChecked] = useState(false);
   const [code, setCode] = useState('');
   // Ekran ömrü boyunca tek tampon ("Değiştir" ekranı yeniden kurar, tampon da sıfırlanır)
@@ -16,13 +18,15 @@ function ConsentScreen({ onAccept }) {
 
   function handleSubmit(e) {
     e.preventDefault();
-    if (!checked || !codeValid) return;
-    onAccept(normalizeParticipantCode(code), buffer.snapshot());
+    if (!checked || !codeValid || busy) return;
+    // Kod yazıldığı gibi gönderilir; tire/harf düzeltmesini backend yapar
+    onAccept(code, buffer.snapshot());
   }
 
   return (
     <form className="consent" onSubmit={handleSubmit} noValidate>
       <h2>Katılım Onayı</h2>
+      {notice && <p className="status" role="status">{notice}</p>}
       <p>
         Bu çalışma, problem çözerken nasıl davrandığınızı (yazma, silme,
         duraklama gibi) inceleyerek bir "bilişsel imza" oluşturmayı amaçlar.
@@ -44,7 +48,7 @@ function ConsentScreen({ onAccept }) {
           onChange={(e) => setCode(e.target.value)}
           onKeyDown={(e) => buffer.keyDown(e.key, e.repeat)}
           onKeyUp={(e) => buffer.keyUp(e.key)}
-          placeholder="ör. P07"
+          placeholder="ör. K7QF-M2XP-9DTA"
           maxLength={40}
           autoComplete="off"
           autoCapitalize="characters"
@@ -53,11 +57,11 @@ function ConsentScreen({ onAccept }) {
           aria-describedby={showCodeError ? 'participant-code-hint participant-code-error' : 'participant-code-hint'}
         />
         <p id="participant-code-hint" className="field-hint">
-          Kodu araştırmacı verir. Adınızı yazmayın.
+          Kodu araştırmacı verir; kâğıtta yazdığı gibi, tirelerle yazın. Adınızı yazmayın.
         </p>
         {showCodeError && (
           <p id="participant-code-error" className="field-hint status-error" role="alert">
-            Kod 2–20 karakter olmalı; yalnızca harf (A–Z), rakam ve tire içerebilir.
+            Kod 12 karakterden oluşur (tireler hariç), ör. K7QF-M2XP-9DTA.
           </p>
         )}
       </div>
@@ -71,8 +75,9 @@ function ConsentScreen({ onAccept }) {
         />
         <span>Bilgilendirmeyi okudum ve katılmayı kabul ediyorum.</span>
       </label>
-      <button type="submit" className="btn-primary" disabled={!checked || !codeValid}>
-        Başla
+      {error && <p className="status status-error form-error" role="alert">{error}</p>}
+      <button type="submit" className="btn-primary" disabled={!checked || !codeValid || busy}>
+        {busy ? 'Giriş yapılıyor...' : 'Başla'}
       </button>
     </form>
   );

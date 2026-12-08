@@ -1,17 +1,10 @@
 import { post } from './apiClient';
 
-// userID katılımcı kodundan türetilir (participantId.js) ve App state'inde, yalnızca
-// bellekte tutulur. localStorage'a yazılmaz: aynı bilgisayarı kullanan farklı kişiler
-// aynı kimliği paylaşmasın.
+// Katılımcı kimliği giriş cookie'sinden gelir (authService); istek gövdesinde gönderilmez.
 
 // Backend'de yeni oturum açar, sessionID döner
-export async function startTask(taskId, userId) {
-  if (!userId) throw new Error('Katılımcı kimliği yok');
-  const { sessionID } = await post('/api/v1/sessions/start', {
-    userID: userId,
-    taskID: taskId,
-    consentGiven: true,
-  });
+export async function startTask(taskId) {
+  const { sessionID } = await post('/api/v1/sessions/start', { taskID: taskId });
   return sessionID;
 }
 

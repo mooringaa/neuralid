@@ -13,7 +13,7 @@ import MouseView from './MouseView';
 // Fare testinin cevabı: görev cevap kutusu olmadan, slider tamamlanınca gönderilir
 const MOUSE_ANSWER = 'DONE';
 
-function TaskView({ task, sessionId, current, total, onSubmitted }) {
+function TaskView({ task, sessionId, current, total, onSubmitted, onSessionExpired }) {
   const [answer, setAnswer] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState(null);
@@ -80,6 +80,11 @@ function TaskView({ task, sessionId, current, total, onSubmitted }) {
       // 409: oturum zaten SUBMITTED (ör. zaman aşımına uğrayan ilk istek sunucuda kaydedilmiş)
       if (err instanceof ApiError && err.status === 409) {
         onSubmitted?.();
+        return;
+      }
+      // 401: giriş süresi doldu; App onay ekranına döndürür
+      if (err instanceof ApiError && err.status === 401) {
+        onSessionExpired?.();
         return;
       }
       setSubmitError('Cevabınız gönderilemedi. Lütfen tekrar deneyin.');

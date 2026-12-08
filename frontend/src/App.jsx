@@ -1,9 +1,10 @@
 import { useRef, useState } from 'react';
 import { getCodeEntryTask, getNextTasks } from './services/taskService';
 import { abandonTask, startTask, submitAnswer } from './services/userSessionService';
-import { post } from './services/apiClient';
+import { ApiError, post } from './services/apiClient';
 import { sendCodeEntryEvents } from './logging/CodeEntryBuffer';
-import { participantUserId } from './services/participantId';
+import { login, loginErrorMessage, logout } from './services/authService';
+import { maskParticipantCode } from './services/participantCode';
 import { pollVerification } from './services/verificationService';
 import { Logger } from './logging/Logger';
 import ConsentScreen from './ui/ConsentScreen';
@@ -17,10 +18,19 @@ const DEMO_MODE = new URLSearchParams(window.location.search).get('demo') === '1
 // CODE_ENTRY oturumunun cevabı: kodun kendisi gönderilmez
 const CODE_ENTRY_ANSWER = 'DONE';
 
+const SESSION_EXPIRED_NOTICE = 'Oturum süreniz doldu. Devam etmek için kodunuzu tekrar girin.';
+
+const isUnauthorized = (err) => err instanceof ApiError && err.status === 401;
+
 function App() {
-  // { code, userId } — yalnızca bellekte; null = onay ekranı.
-  // userId = UUID v5(kod): aynı kod her cihazda aynı kimliği verir.
+  // { maskedCode } — giriş başarılıysa; null = onay ekranı. Kimlik HttpOnly cookie'de,
+  // kodun kendisi state'te tutulmaz. Sayfa yenilenince onay ekranına dönülür ve kod yeniden
+  // girilir (her girişte bir CODE_ENTRY örneği daha).
   const [participant, setParticipant] = useState(null);
+  // Onay ekranı: giriş isteği sürüyor mu, hata ve bilgi mesajı
+  const [loggingIn, setLoggingIn] = useState(false);
+  const [loginError, setLoginError] = useState(null);
+  const [notice, setNotice] = useState(null);
   const [tasks, setTasks] = useState(null);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [sessionId, setSessionId] = useState(null);
@@ -36,27 +46,49 @@ function App() {
 
   // Session'lar effect'te değil, olay fonksiyonlarında açılıyor:
   // StrictMode effect'leri iki kez çalıştırır, bu da çift oturum açardı.
-  // Akış: kod girişi (CODE_ENTRY) oturumu → tasks/next'in verdiği tur (TYPING, LOGIC, MATH, PUZZLE, MOUSE)
+  // Akış: giriş → kod girişi (CODE_ENTRY) oturumu → tasks/next'in verdiği tur
+  // (TYPING, LOGIC, MATH, PUZZLE, MOUSE)
   async function handleAccept(code, codeEntryEvents) {
     const run = runRef.current;
-    const userId = participantUserId(code);
-    setParticipant({ code, userId });
+    setLoggingIn(true);
+    setLoginError(null);
     try {
-      const [codeTask, list] = await Promise.all([getCodeEntryTask(), getNextTasks(userId)]);
+      await login(code);
+    } catch (err) {
+      if (run === runRef.current) {
+        setLoginError(loginErrorMessage(err));
+        setLoggingIn(false);
+      }
+      return;
+    }
+    if (run !== runRef.current) return;
+    setLoggingIn(false);
+    setNotice(null);
+    setParticipant({ maskedCode: maskParticipantCode(code) });
+    try {
+      const [codeTask, list] = await Promise.all([getCodeEntryTask(), getNextTasks()]);
       if (run !== runRef.current) return;
       if (!list?.length) {
         setError('Gösterilecek görev bulunamadı.');
         return;
       }
-      // İlk görevden önce bitmeli: ikisi aynı anda açılırsa katılımcı kaydı iki kez oluşturulmaya çalışılır
-      await recordCodeEntry(codeTask, userId, codeEntryEvents, run);
+      await recordCodeEntry(codeTask, codeEntryEvents, run);
       if (run !== runRef.current) return;
       setTasks(list);
-      const id = await startTask(list[0].taskId, userId);
+      const id = await startTask(list[0].taskId);
       if (run !== runRef.current) return discardSession(id);
       setSessionId(id);
     } catch (err) {
-      if (run === runRef.current) setError(err.message);
+      if (run === runRef.current) handleError(err);
+    }
+  }
+
+  // 401: giriş süresi doldu → onay ekranı ve bilgi mesajı. Diğer hatalar ekranda gösterilir.
+  function handleError(err) {
+    if (isUnauthorized(err)) {
+      handleSessionExpired();
+    } else {
+      setError(err.message);
     }
   }
 
@@ -71,20 +103,20 @@ function App() {
     setSessionId(null);
     setCurrentIndex(next);
     try {
-      const id = await startTask(tasks[next].taskId, participant.userId);
+      const id = await startTask(tasks[next].taskId);
       if (runId !== runRef.current) return discardSession(id);
       setSessionId(id);
     } catch (err) {
-      if (runId === runRef.current) setError(err.message);
+      if (runId === runRef.current) handleError(err);
     }
   }
 
   // Kod girişi tamponunu CODE_ENTRY oturumuna gönderip oturumu hemen kapatır.
   // Başarısız olursa yalnızca uyarı loglanır; görevler yine başlar.
-  async function recordCodeEntry(codeTask, userId, events, run) {
+  async function recordCodeEntry(codeTask, events, run) {
     let id = null;
     try {
-      id = await startTask(codeTask.taskId, userId);
+      id = await startTask(codeTask.taskId);
       if (run !== runRef.current) return discardSession(id);
       await sendCodeEntryEvents(id, events ?? [], post);
       await submitAnswer(id, CODE_ENTRY_ANSWER);
@@ -113,16 +145,30 @@ function App() {
   }
 
   function handleChangeParticipant() {
-    // Açık oturumu kapat: önce buffer'daki loglar gönderilsin, sonra oturum bırakılsın.
-    // Sıra önemli: backend ABANDONED oturuma log kabul etmez (409), bu yüzden abandon
-    // ancak sync bittikten sonra gider. Ekran beklemeden sıfırlanır; temizlik arka planda.
-    // Hata olursa loglanır, akış durmaz.
+    // Açık oturumu kapat: önce buffer'daki loglar gönderilsin, sonra oturum bırakılsın,
+    // en son çıkış yapılsın. Sıra önemli: backend ABANDONED oturuma log kabul etmez (409),
+    // abandon ve sync de cookie ister, bu yüzden logout en sonda. Ekran beklemeden sıfırlanır;
+    // temizlik arka planda. Hata olursa loglanır, akış durmaz; logout her durumda denenir.
     const openSessionId = finished ? null : sessionId; // bitmişse son oturum zaten gönderildi
     Promise.resolve(Logger.getInstance().endSession())
       .catch((err) => console.warn('[App] katılımcı değişirken log sync başarısız', err))
       .then(() => openSessionId && abandonTask(openSessionId))
-      .catch((err) => console.warn('[App] oturum bırakılamadı', openSessionId, err));
+      .catch((err) => console.warn('[App] oturum bırakılamadı', openSessionId, err))
+      .then(() => logout())
+      .catch((err) => console.warn('[App] çıkış yapılamadı', err));
 
+    resetToConsent();
+  }
+
+  // Giriş süresi doldu: sunucu artık bu katılımcıyı tanımıyor, açık oturum bırakılamaz
+  // (401 alır) ve loglar gönderilemez. Logger durdurulur, onay ekranına bilgiyle dönülür.
+  function handleSessionExpired() {
+    Promise.resolve(Logger.getInstance().endSession()).catch(() => {});
+    resetToConsent();
+    setNotice(SESSION_EXPIRED_NOTICE);
+  }
+
+  function resetToConsent() {
     runRef.current += 1;
     setRunId(runRef.current);
     setParticipant(null);
@@ -132,15 +178,18 @@ function App() {
     setFinished(false);
     setError(null);
     setVerifications([]);
+    setLoggingIn(false);
+    setLoginError(null);
+    setNotice(null);
   }
 
   let content;
   if (!participant) {
-    content = <ConsentScreen onAccept={handleAccept} />;
+    content = <ConsentScreen onAccept={handleAccept} busy={loggingIn} error={loginError} notice={notice} />;
   } else if (error) {
     content = <p className="status status-error" role="alert">Hata: {error}</p>;
   } else if (finished && DEMO_MODE) {
-    content = <VerificationResults participantCode={participant.code} rows={verifications} />;
+    content = <VerificationResults participantCode={participant.maskedCode} rows={verifications} />;
   } else if (finished) {
     content = (
       <p className="status status-success" role="status">
@@ -158,6 +207,7 @@ function App() {
         current={currentIndex + 1}
         total={tasks.length}
         onSubmitted={handleSubmitted}
+        onSessionExpired={handleSessionExpired}
       />
     );
   }
@@ -168,7 +218,7 @@ function App() {
         <h1>NeuralID</h1>
         {participant && (
           <p className="participant-badge">
-            Katılımcı: <strong>{participant.code}</strong>
+            Katılımcı: <strong>{participant.maskedCode}</strong>
             <span aria-hidden="true"> · </span>
             <button type="button" className="btn-link" onClick={handleChangeParticipant}>
               Değiştir
