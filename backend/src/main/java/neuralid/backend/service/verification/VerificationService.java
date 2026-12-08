@@ -134,8 +134,10 @@ public class VerificationService {
     }
 
     @Transactional(readOnly = true)
-    public SessionVerification getVerification(UUID sessionId) {
+    public SessionVerification getVerification(UUID participantId, UUID sessionId) {
+        // Başkasının oturumunun sonucu da "henüz yok" gibi 404: varlığı sızmasın
         return verificationRepository.findById(sessionId)
+                .filter(v -> v.getParticipantId().equals(participantId))
                 .orElseThrow(() -> new VerificationNotFoundException(sessionId));
     }
 

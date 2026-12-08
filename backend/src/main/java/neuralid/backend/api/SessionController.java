@@ -46,23 +46,27 @@ public class SessionController {
     }
 
     @PostMapping("/submit")
-    public ResponseEntity<Void> submitAnswer(@Valid @RequestBody SubmitAnswerRequest request) {
-        sessionService.submitAnswer(request.sessionID(), request.finalAnswer());
+    public ResponseEntity<Void> submitAnswer(@AuthenticationPrincipal ParticipantPrincipal principal,
+                                             @Valid @RequestBody SubmitAnswerRequest request) {
+        sessionService.submitAnswer(principal.participantId(), request.sessionID(), request.finalAnswer());
         return ResponseEntity.ok().build();
     }
 
     // Katılımcı "Çalışmadan ayrıl" dediğinde: STARTED → ABANDONED.
     // Zaten gönderilmiş oturum için 409.
     @PostMapping("/{sessionId}/abandon")
-    public ResponseEntity<Void> abandonSession(@PathVariable UUID sessionId) {
-        sessionService.abandonSession(sessionId);
+    public ResponseEntity<Void> abandonSession(@AuthenticationPrincipal ParticipantPrincipal principal,
+                                               @PathVariable UUID sessionId) {
+        sessionService.abandonSession(principal.participantId(), sessionId);
         return ResponseEntity.noContent().build();
     }
 
-    // Oturumun kişi bazlı doğrulama sonucu. Kayıt yoksa (henüz işlenmedi) 404.
+    // Oturumun kişi bazlı doğrulama sonucu. Kayıt yoksa (henüz işlenmedi) ya da oturum
+    // başkasınınsa 404.
     @GetMapping("/{sessionId}/verification")
-    public VerificationResponse getVerification(@PathVariable UUID sessionId) {
-        SessionVerification v = verificationService.getVerification(sessionId);
+    public VerificationResponse getVerification(@AuthenticationPrincipal ParticipantPrincipal principal,
+                                                @PathVariable UUID sessionId) {
+        SessionVerification v = verificationService.getVerification(principal.participantId(), sessionId);
         return new VerificationResponse(
                 v.getStatus(),
                 v.getEnrolledCount(),

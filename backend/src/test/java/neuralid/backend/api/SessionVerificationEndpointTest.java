@@ -63,7 +63,7 @@ class SessionVerificationEndpointTest {
     @Test
     void returns404InErrorFormatWhenNotVerifiedYet() throws Exception {
         UUID id = UUID.randomUUID();
-        when(verificationService.getVerification(id)).thenThrow(new VerificationNotFoundException(id));
+        when(verificationService.getVerification(PARTICIPANT, id)).thenThrow(new VerificationNotFoundException(id));
 
         mockMvc.perform(get("/api/v1/sessions/{id}/verification", id).cookie(AUTH))
                 .andExpect(status().isNotFound())
@@ -75,7 +75,7 @@ class SessionVerificationEndpointTest {
     @Test
     void returnsEnrollingWithNullScore() throws Exception {
         UUID id = UUID.randomUUID();
-        when(verificationService.getVerification(id))
+        when(verificationService.getVerification(PARTICIPANT, id))
                 .thenReturn(SessionVerification.enrolling(id, UUID.randomUUID(), TaskType.LOGIC, 2));
         when(verificationService.getEnrollSessions()).thenReturn(3);
 
@@ -91,7 +91,7 @@ class SessionVerificationEndpointTest {
     @Test
     void returnsVerifiedResult() throws Exception {
         UUID id = UUID.randomUUID();
-        when(verificationService.getVerification(id))
+        when(verificationService.getVerification(PARTICIPANT, id))
                 .thenReturn(SessionVerification.verified(id, UUID.randomUUID(), TaskType.MATH, 3, 1.25, 3.0));
         when(verificationService.getEnrollSessions()).thenReturn(3);
 
@@ -158,5 +158,19 @@ class SessionVerificationEndpointTest {
                         .content("{\"taskID\":\"" + UUID.randomUUID() + "\"}"))
                 .andExpect(status().isUnauthorized());
         verifyNoInteractions(sessionService);
+    }
+
+    @Test
+    void submitAndAbandonPassCookieParticipant() throws Exception {
+        UUID session = UUID.randomUUID();
+        mockMvc.perform(post("/api/v1/sessions/submit").cookie(AUTH)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"sessionID\":\"" + session + "\",\"finalAnswer\":\"42\"}"))
+                .andExpect(status().isOk());
+        verify(sessionService).submitAnswer(PARTICIPANT, session, "42");
+
+        mockMvc.perform(post("/api/v1/sessions/{id}/abandon", session).cookie(AUTH))
+                .andExpect(status().isNoContent());
+        verify(sessionService).abandonSession(PARTICIPANT, session);
     }
 }

@@ -24,10 +24,11 @@ public class LogIngestionService {
     }
 
     @Transactional
-    public void ingest(UUID sessionId, List<NewInteractionEvent> events) {
-        // 1. Session var mı? Yoksa 404
+    public void ingest(UUID participantId, UUID sessionId, List<NewInteractionEvent> events) {
+        // 1. Session var mı ve bu katılımcının mı? Değilse 404
         TaskSession session = taskSessionRepository.findById(sessionId)
                 .orElseThrow(() -> new SessionNotFoundException(sessionId));
+        SessionOwnership.requireOwner(session, participantId);
 
         // 2. Session hâlâ açık mı? Değilse 409
         if (session.getStatus() != SessionStatus.STARTED) {

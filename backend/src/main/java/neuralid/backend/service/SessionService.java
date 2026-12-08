@@ -58,10 +58,9 @@ public class SessionService {
     }
 
     @Transactional
-    public void submitAnswer(UUID sessionId, String answer) {
-        // 1. Oturum var mı? Yoksa 404
-        TaskSession session = taskSessionRepository.findByIdForUpdate(sessionId)
-                .orElseThrow(() -> new SessionNotFoundException(sessionId));
+    public void submitAnswer(UUID participantId, UUID sessionId, String answer) {
+        // 1. Oturum var mı ve bu katılımcının mı? Değilse 404
+        TaskSession session = ownedSessionForUpdate(participantId, sessionId);
 
         // 2. Sadece açık (STARTED) oturuma cevap verilebilir, değilse 409
         if (session.getStatus() != SessionStatus.STARTED) {
@@ -91,10 +90,10 @@ public class SessionService {
     }
 
     @Transactional
-    public void abandonSession(UUID sessionId) {
-        // 1. Satırı kilitle: eşzamanlı submit ile yarışırsa biri diğerini bekler
-        TaskSession session = taskSessionRepository.findByIdForUpdate(sessionId)
-                .orElseThrow(() -> new SessionNotFoundException(sessionId));
+    public void abandonSession(UUID participantId, UUID sessionId) {
+        // 1. Satırı kilitle: eşzamanlı submit ile yarışırsa biri diğerini bekler.
+        // Başkasının oturumu 404.
+        TaskSession session = ownedSessionForUpdate(participantId, sessionId);
 
         // 2. Sadece STARTED oturum bırakılabilir. Zaten ABANDONED ise tekrar istek
         // (ör. zaman aşımı sonrası yeniden deneme) sessizce kabul edilir.
@@ -104,5 +103,11 @@ public class SessionService {
             case ABANDONED -> { /* idempotent */ }
             default -> throw new SessionNotActiveException(sessionId, session.getStatus());
         }
+    }
+
+    private TaskSession ownedSessionForUpdate(UUID participantId, UUID sessionId) {
+        TaskSession session = taskSessionRepository.findByIdForUpdate(sessionId)
+                .orElseThrow(() -> new SessionNotFoundException(sessionId));
+        return SessionOwnership.requireOwner(session, participantId);
     }
 }

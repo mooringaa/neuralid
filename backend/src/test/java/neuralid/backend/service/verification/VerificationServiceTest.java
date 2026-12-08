@@ -220,7 +220,17 @@ class VerificationServiceTest {
         UUID id = UUID.randomUUID();
         when(verifications.findById(id)).thenReturn(Optional.empty());
 
-        assertThrows(VerificationNotFoundException.class, () -> service.getVerification(id));
+        assertThrows(VerificationNotFoundException.class, () -> service.getVerification(participantId, id));
+    }
+
+    @Test
+    void getVerificationOfAnotherParticipantIs404() {
+        UUID id = UUID.randomUUID();
+        SessionVerification v = SessionVerification.enrolling(id, participantId, TYPE, 1);
+        when(verifications.findById(id)).thenReturn(Optional.of(v));
+
+        assertEquals(v, service.getVerification(participantId, id));
+        assertThrows(VerificationNotFoundException.class, () -> service.getVerification(UUID.randomUUID(), id));
     }
 
     // --- yardımcılar ------------------------------------------------------
