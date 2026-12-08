@@ -3,6 +3,7 @@ package neuralid.backend.config;
 import jakarta.servlet.http.HttpServletResponse;
 import neuralid.backend.auth.AuthTokenService;
 import neuralid.backend.auth.TokenAuthenticationFilter;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -26,8 +27,10 @@ import java.nio.charset.StandardCharsets;
  * veri değiştiren endpoint'ler JSON gövde ister; başka bir sitenin formu application/json
  * gönderemez, fetch ile gönderirse de CORS preflight'ı geçemez (CORS açık değil).
  */
+// Web dışı çalıştırmada (araştırmacı komutları, ResearcherCommands) yüklenmez
 @Configuration
 @EnableWebSecurity
+@ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 public class SecurityConfig {
 
     @Bean
