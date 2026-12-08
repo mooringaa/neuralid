@@ -1,6 +1,8 @@
 package neuralid.backend.api;
 
 import jakarta.validation.ConstraintViolationException;
+import neuralid.backend.auth.InvalidCodeException;
+import neuralid.backend.auth.TooManyLoginAttemptsException;
 import neuralid.backend.service.InvalidSessionRequestException;
 import neuralid.backend.service.SessionNotActiveException;
 import neuralid.backend.service.SessionNotFoundException;
@@ -32,6 +34,20 @@ public class GlobalExceptionHandler {
             VerificationNotFoundException.class})
     public ResponseEntity<ApiErrorResponse> handleNotFound(RuntimeException ex) {
         return build(HttpStatus.NOT_FOUND, ex.getMessage());
+    }
+
+    // 401: giriş kodu geçersiz (yanlış, bozuk ya da iptal edilmiş; ayrımı dışarı söylenmez)
+    @ExceptionHandler(InvalidCodeException.class)
+    public ResponseEntity<ApiErrorResponse> handleInvalidCode(InvalidCodeException ex) {
+        return build(HttpStatus.UNAUTHORIZED, ex.getMessage());
+    }
+
+    // 429: giriş deneme sınırı
+    @ExceptionHandler(TooManyLoginAttemptsException.class)
+    public ResponseEntity<ApiErrorResponse> handleTooManyAttempts(TooManyLoginAttemptsException ex) {
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header("Retry-After", "60")
+                .body(ApiErrorResponse.of(HttpStatus.TOO_MANY_REQUESTS, ex.getMessage()));
     }
 
     // 409: oturum STARTED değil. Frontend submit'te 409'u başarı sayıyor, kod değişmemeli.

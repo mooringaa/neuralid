@@ -35,22 +35,23 @@ public class SessionService {
     }
 
     @Transactional
-    public TaskSession startSession(UUID userId, UUID taskId, Boolean consentGiven) {
-        // 1. İstek kontrolü (DB'ye gitmeden önce)
-        if (userId == null || taskId == null) {
-            throw new InvalidSessionRequestException("userID and taskID are required");
-        }
-        if (!Boolean.TRUE.equals(consentGiven)) {
-            throw new InvalidSessionRequestException("consentGiven must be true");
+    public TaskSession startSession(UUID participantId, UUID taskId) {
+        // 1. İstek kontrolü (DB'ye gitmeden önce). participantId giriş cookie'sinden gelir.
+        if (participantId == null || taskId == null) {
+            throw new InvalidSessionRequestException("participant and taskID are required");
         }
 
         // 2. Görev var mı? Yoksa 404
         Task task = taskRepository.findById(taskId)
                 .orElseThrow(() -> new TaskNotFoundException(taskId));
 
-        // 3. Katılımcı varsa onu kullan, yoksa oluştur
-        Participant participant = participantRepository.findById(userId)
-                .orElseGet(() -> participantRepository.save(new Participant(userId, true)));
+        // 3. Katılımcı kod üretilirken oluşturulur; burada artık kendiliğinden oluşturulmaz.
+        // Onay girişte kaydedilir; onaysız katılımcı oturum açamaz.
+        Participant participant = participantRepository.findById(participantId)
+                .orElseThrow(() -> new InvalidSessionRequestException("Unknown participant"));
+        if (!participant.isConsentGiven()) {
+            throw new InvalidSessionRequestException("Consent has not been given");
+        }
 
         // 4. Yeni oturumu STARTED olarak aç ve kaydet
         return taskSessionRepository.save(new TaskSession(participant, task));

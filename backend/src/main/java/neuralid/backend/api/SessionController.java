@@ -5,6 +5,8 @@ import neuralid.backend.db.SessionVerification;
 import neuralid.backend.service.SessionService;
 import neuralid.backend.service.verification.VerificationService;
 import jakarta.validation.Valid;
+import neuralid.backend.auth.ParticipantPrincipal;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -29,12 +31,9 @@ public class SessionController {
     }
 
     @PostMapping("/start")
-    public ResponseEntity<StartSessionResponse> startSession(@RequestBody StartSessionRequest request) {
-        TaskSession session = sessionService.startSession(
-                request.userID(),
-                request.taskID(),
-                request.consentGiven()
-        );
+    public ResponseEntity<StartSessionResponse> startSession(@AuthenticationPrincipal ParticipantPrincipal principal,
+                                                             @Valid @RequestBody StartSessionRequest request) {
+        TaskSession session = sessionService.startSession(principal.participantId(), request.taskID());
 
         StartSessionResponse body = new StartSessionResponse(
                 session.getSessionId(),

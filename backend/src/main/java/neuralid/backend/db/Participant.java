@@ -15,6 +15,9 @@ public class Participant {
     @Column(name = "consent_given", nullable = false)
     private boolean consentGiven;
 
+    @Column(name = "consent_given_at")
+    private OffsetDateTime consentGivenAt;
+
     @Column(name = "created_at", nullable = false)
     private OffsetDateTime createdAt;
 
@@ -30,5 +33,14 @@ public class Participant {
 
     public UUID getParticipantId() { return participantId; }
     public boolean isConsentGiven() { return consentGiven; }
+    public OffsetDateTime getConsentGivenAt() { return consentGivenAt; }
     public OffsetDateTime getCreatedAt() { return createdAt; }
+
+    // Girişte onay kutusu işaretliyse çağrılır. İlk onay anı korunur.
+    public void giveConsent(OffsetDateTime at) {
+        if (!consentGiven || consentGivenAt == null) {
+            consentGivenAt = at;
+        }
+        consentGiven = true;
+    }
 }

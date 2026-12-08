@@ -1,6 +1,8 @@
 package neuralid.backend.api;
 
+import neuralid.backend.auth.ParticipantPrincipal;
 import neuralid.backend.service.TaskService;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -25,10 +27,10 @@ public class TaskController {
     }
 
     // Katılımcının bir turu, çözülme sırasıyla: TYPING, LOGIC, MATH, PUZZLE, MOUSE.
-    // Bilişsel görevler katılımcının henüz göndermediklerinden seçilir.
+    // Bilişsel görevler katılımcının henüz göndermediklerinden seçilir. Katılımcı giriş cookie'sinden.
     @GetMapping("/next")
-    public List<TaskResponse> nextRound(@RequestParam("userID") UUID userId) {
-        return taskService.nextRound(userId).stream()
+    public List<TaskResponse> nextRound(@AuthenticationPrincipal ParticipantPrincipal principal) {
+        return taskService.nextRound(principal.participantId()).stream()
                 .map(TaskResponse::from)
                 .toList();
     }
